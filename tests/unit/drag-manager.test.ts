@@ -364,6 +364,7 @@ describe('sort toggled live via option()', () => {
       expect(ids(list)).toEqual(before)
       expect(onSort).not.toHaveBeenCalled()
       expect(onUpdate).not.toHaveBeenCalled()
+      expect(onEnd).toHaveBeenCalledTimes(1)
       const evt = onEnd.mock.calls[0][0]
       expect(evt.newIndex).toBe(evt.oldIndex)
 
@@ -372,9 +373,54 @@ describe('sort toggled live via option()', () => {
       press(item2, 'Enter')
       press(keyTarget, 'ArrowDown')
       press(keyTarget, 'Enter')
-      expect(onEnd.mock.lastCall?.[0].newIndex).toBe(2)
+      expect(onEnd).toHaveBeenCalledTimes(2)
+      expect(onEnd.mock.calls[1][0].newIndex).toBe(2)
     }
   )
+})
+
+describe('end fires once per drop', () => {
+  function press(el: HTMLElement, key: string): void {
+    el.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    )
+  }
+
+  it.each([false, true])(
+    'keyboard drop emits unchoose and end exactly once (controlled: %s)',
+    (controlled) => {
+      const list = makeList('list')
+      const onEnd = vi.fn<(evt: SortableEvent) => void>()
+      const onUnchoose = vi.fn()
+      mount(list, { animation: 0, controlled, onEnd, onUnchoose })
+      const item2 = list.children[1] as HTMLElement
+      const keyTarget = controlled ? list : item2
+
+      item2.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      press(item2, 'Enter') // grab
+      press(keyTarget, 'ArrowDown')
+      press(keyTarget, 'Enter') // drop
+
+      expect(onUnchoose).toHaveBeenCalledTimes(1)
+      expect(onEnd).toHaveBeenCalledTimes(1)
+      expect(onEnd.mock.calls[0][0].oldIndex).toBe(1)
+      expect(onEnd.mock.calls[0][0].newIndex).toBe(2)
+    }
+  )
+
+  it('pointer drop emits end exactly once', () => {
+    const list = makeList('list')
+    const onEnd = vi.fn<(evt: SortableEvent) => void>()
+    mount(list, { animation: 0, onEnd })
+
+    hover(list.children[2])
+    ;(list.children[0] as HTMLElement).dispatchEvent(pointer('pointerdown'))
+    document.dispatchEvent(pointer('pointermove', { y: 60 }))
+    document.dispatchEvent(pointer('pointerup', { y: 60 }))
+
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    expect(onEnd.mock.calls[0][0].newIndex).toBe(2)
+  })
 })
 
 describe('filter / onFilter / preventOnFilter (shouldAllowDrag)', () => {

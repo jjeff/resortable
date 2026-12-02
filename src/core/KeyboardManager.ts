@@ -477,29 +477,9 @@ export class KeyboardManager {
     // Get final position before cleanup
     const newIndex = this.zone.getIndex(this.grabbedItems[0])
 
-    // End drag in global state
-    const dragId = 'keyboard-drag'
-    globalDragState.endDrag(dragId)
-
-    // Emit unchoose event before end
-    this.events.emit('unchoose', {
-      item: this.grabbedItems[0],
-      items: this.grabbedItems,
-      from: this.container,
-      to: this.container,
-      oldIndex: this.originalIndices[0],
-      newIndex: -1,
-    })
-
-    // Emit end event
-    this.events.emit('end', {
-      item: this.grabbedItems[0],
-      items: this.grabbedItems,
-      from: this.container,
-      to: this.container,
-      oldIndex: this.originalIndices[0],
-      newIndex,
-    })
+    // endDrag emits unchoose + end, as it does for pointer and HTML5 drops.
+    // Emitting them here as well fired each event twice per keyboard drop.
+    globalDragState.endDrag('keyboard-drag')
 
     // Announce drop
     this.announce(
