@@ -44,6 +44,10 @@ export class KeyboardManager {
   private ghostManager?: GhostManager
   private hiddenDisplays: Map<HTMLElement, string> | null = null
   private draggableSelector: string
+  // `sort: false` blocks keyboard reordering within this list. Keyboard moves
+  // never leave the list, so arrow keys do nothing while grabbed. Updated by
+  // `DragManager.setSort`.
+  public sort: boolean
 
   constructor(
     private container: HTMLElement,
@@ -60,6 +64,7 @@ export class KeyboardManager {
       ghostManager?: GhostManager
       draggable?: string
       dataIdAttr?: string
+      sort?: boolean
     }
   ) {
     this.deselectOnClickOutside = options?.deselectOnClickOutside ?? true
@@ -70,6 +75,7 @@ export class KeyboardManager {
     this.ghostManager = options?.ghostManager
     this.draggableSelector = options?.draggable ?? '.sortable-item'
     this.dataIdAttr = options?.dataIdAttr ?? 'data-id'
+    this.sort = options?.sort ?? true
     this.setupAnnouncer()
   }
 
@@ -597,7 +603,7 @@ export class KeyboardManager {
    * Move grabbed items up
    */
   private moveGrabbedUp(): void {
-    if (!this.isGrabbing || this.grabbedItems.length === 0) return
+    if (!this.isGrabbing || this.grabbedItems.length === 0 || !this.sort) return
 
     if (this.controlled) {
       this.moveGrabbedControlled(-1)
@@ -631,7 +637,7 @@ export class KeyboardManager {
    * Move grabbed items down
    */
   private moveGrabbedDown(): void {
-    if (!this.isGrabbing || this.grabbedItems.length === 0) return
+    if (!this.isGrabbing || this.grabbedItems.length === 0 || !this.sort) return
 
     if (this.controlled) {
       this.moveGrabbedControlled(1)

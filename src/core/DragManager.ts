@@ -449,8 +449,19 @@ export class DragManager implements DragManagerInterface {
         ghostManager: this.ghostManager,
         draggable: this.draggable,
         dataIdAttr: this._dataIdAttr,
+        sort: this.sort,
       }
     )
+  }
+
+  /**
+   * Toggle `sort` at runtime. Read live by every reorder guard (pointer,
+   * HTML5, controlled, keyboard), so it applies immediately — including to a
+   * drag already in progress — with no listener rebuild.
+   */
+  public setSort(sort: boolean): void {
+    this.sort = sort
+    this.keyboardManager.sort = sort
   }
 
   /** Attach event listeners */
