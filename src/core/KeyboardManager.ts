@@ -44,6 +44,10 @@ export class KeyboardManager {
   private ghostManager?: GhostManager
   private hiddenDisplays: Map<HTMLElement, string> | null = null
   private draggableSelector: string
+  // `sort: false` blocks keyboard reordering within this list. Keyboard moves
+  // never leave the list, so arrow keys do nothing while grabbed. Updated by
+  // `DragManager.setSort`.
+  public sort: boolean
 
   constructor(
     private container: HTMLElement,
@@ -60,6 +64,7 @@ export class KeyboardManager {
       ghostManager?: GhostManager
       draggable?: string
       dataIdAttr?: string
+      sort?: boolean
     }
   ) {
     this.deselectOnClickOutside = options?.deselectOnClickOutside ?? true
@@ -70,6 +75,7 @@ export class KeyboardManager {
     this.ghostManager = options?.ghostManager
     this.draggableSelector = options?.draggable ?? '.sortable-item'
     this.dataIdAttr = options?.dataIdAttr ?? 'data-id'
+    this.sort = options?.sort ?? true
     this.setupAnnouncer()
   }
 
@@ -471,29 +477,9 @@ export class KeyboardManager {
     // Get final position before cleanup
     const newIndex = this.zone.getIndex(this.grabbedItems[0])
 
-    // End drag in global state
-    const dragId = 'keyboard-drag'
-    globalDragState.endDrag(dragId)
-
-    // Emit unchoose event before end
-    this.events.emit('unchoose', {
-      item: this.grabbedItems[0],
-      items: this.grabbedItems,
-      from: this.container,
-      to: this.container,
-      oldIndex: this.originalIndices[0],
-      newIndex: -1,
-    })
-
-    // Emit end event
-    this.events.emit('end', {
-      item: this.grabbedItems[0],
-      items: this.grabbedItems,
-      from: this.container,
-      to: this.container,
-      oldIndex: this.originalIndices[0],
-      newIndex,
-    })
+    // endDrag emits unchoose + end, as it does for pointer and HTML5 drops.
+    // Emitting them here as well fired each event twice per keyboard drop.
+    globalDragState.endDrag('keyboard-drag')
 
     // Announce drop
     this.announce(
@@ -597,7 +583,7 @@ export class KeyboardManager {
    * Move grabbed items up
    */
   private moveGrabbedUp(): void {
-    if (!this.isGrabbing || this.grabbedItems.length === 0) return
+    if (!this.isGrabbing || this.grabbedItems.length === 0 || !this.sort) return
 
     if (this.controlled) {
       this.moveGrabbedControlled(-1)
@@ -631,7 +617,7 @@ export class KeyboardManager {
    * Move grabbed items down
    */
   private moveGrabbedDown(): void {
-    if (!this.isGrabbing || this.grabbedItems.length === 0) return
+    if (!this.isGrabbing || this.grabbedItems.length === 0 || !this.sort) return
 
     if (this.controlled) {
       this.moveGrabbedControlled(1)

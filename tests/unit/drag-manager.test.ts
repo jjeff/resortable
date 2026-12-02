@@ -284,6 +284,145 @@ describe('sort: false', () => {
   })
 })
 
+describe('sort toggled live via option()', () => {
+  function press(el: HTMLElement, key: string): void {
+    el.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    )
+  }
+
+  it('option("sort", false) blocks pointer reorder; option("sort", true) re-allows it', () => {
+    const list = makeList('list')
+    const onUpdate = vi.fn()
+    const sortable = mount(list, { animation: 0, onUpdate })
+    const before = ids(list)
+
+    sortable.option('sort', false)
+    hover(list.children[2])
+    ;(list.children[0] as HTMLElement).dispatchEvent(pointer('pointerdown'))
+    document.dispatchEvent(pointer('pointermove', { y: 60 }))
+    document.dispatchEvent(pointer('pointerup', { y: 60 }))
+    expect(ids(list)).toEqual(before)
+    expect(onUpdate).not.toHaveBeenCalled()
+
+    sortable.option('sort', true)
+    hover(list.children[2])
+    ;(list.children[0] as HTMLElement).dispatchEvent(pointer('pointerdown'))
+    document.dispatchEvent(pointer('pointermove', { y: 60 }))
+    document.dispatchEvent(pointer('pointerup', { y: 60 }))
+    expect(ids(list)).toEqual(['list-2', 'list-3', 'list-1', 'list-4'])
+    expect(onUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  it('option("sort", false) still lets a pointer drag move an item to another list', () => {
+    const source = makeList('src', 3)
+    const target = makeList('dst', 3)
+    const onAdd = vi.fn()
+    const src = mount(source, { animation: 0, group: 'shared' })
+    const dst = mount(target, { animation: 0, group: 'shared', onAdd })
+    src.option('sort', false)
+    dst.option('sort', false)
+
+    hover(target.children[0])
+    ;(source.children[0] as HTMLElement).dispatchEvent(pointer('pointerdown'))
+    document.dispatchEvent(pointer('pointermove', { x: 200, y: 60 }))
+    document.dispatchEvent(pointer('pointerup', { x: 200, y: 60 }))
+
+    expect(ids(source)).toEqual(['src-2', 'src-3'])
+    expect(ids(target)).toContain('src-1')
+    expect(onAdd).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([false, true])(
+    'keyboard arrows do not reorder within a sort: false list (controlled: %s)',
+    (controlled) => {
+      const list = makeList('list')
+      const onSort = vi.fn()
+      const onUpdate = vi.fn()
+      const onEnd = vi.fn<(evt: SortableEvent) => void>()
+      const sortable = mount(list, {
+        animation: 0,
+        controlled,
+        onSort,
+        onUpdate,
+        onEnd,
+      })
+      sortable.option('sort', false)
+      const before = ids(list)
+      const item2 = list.children[1] as HTMLElement
+      // Controlled mode hides the grabbed item, so keys go to the container.
+      const keyTarget = controlled ? list : item2
+
+      item2.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      press(item2, 'Enter') // grab
+      press(keyTarget, 'ArrowDown')
+      expect(
+        document.querySelector('.sortable-announcer')?.textContent
+      ).not.toMatch(/^Moved/)
+      press(keyTarget, 'Enter') // drop
+
+      expect(ids(list)).toEqual(before)
+      expect(onSort).not.toHaveBeenCalled()
+      expect(onUpdate).not.toHaveBeenCalled()
+      expect(onEnd).toHaveBeenCalledTimes(1)
+      const evt = onEnd.mock.calls[0][0]
+      expect(evt.newIndex).toBe(evt.oldIndex)
+
+      // Re-enabled: the same gesture reorders again.
+      sortable.option('sort', true)
+      press(item2, 'Enter')
+      press(keyTarget, 'ArrowDown')
+      press(keyTarget, 'Enter')
+      expect(onEnd).toHaveBeenCalledTimes(2)
+      expect(onEnd.mock.calls[1][0].newIndex).toBe(2)
+    }
+  )
+})
+
+describe('end fires once per drop', () => {
+  function press(el: HTMLElement, key: string): void {
+    el.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    )
+  }
+
+  it.each([false, true])(
+    'keyboard drop emits unchoose and end exactly once (controlled: %s)',
+    (controlled) => {
+      const list = makeList('list')
+      const onEnd = vi.fn<(evt: SortableEvent) => void>()
+      const onUnchoose = vi.fn()
+      mount(list, { animation: 0, controlled, onEnd, onUnchoose })
+      const item2 = list.children[1] as HTMLElement
+      const keyTarget = controlled ? list : item2
+
+      item2.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      press(item2, 'Enter') // grab
+      press(keyTarget, 'ArrowDown')
+      press(keyTarget, 'Enter') // drop
+
+      expect(onUnchoose).toHaveBeenCalledTimes(1)
+      expect(onEnd).toHaveBeenCalledTimes(1)
+      expect(onEnd.mock.calls[0][0].oldIndex).toBe(1)
+      expect(onEnd.mock.calls[0][0].newIndex).toBe(2)
+    }
+  )
+
+  it('pointer drop emits end exactly once', () => {
+    const list = makeList('list')
+    const onEnd = vi.fn<(evt: SortableEvent) => void>()
+    mount(list, { animation: 0, onEnd })
+
+    hover(list.children[2])
+    ;(list.children[0] as HTMLElement).dispatchEvent(pointer('pointerdown'))
+    document.dispatchEvent(pointer('pointermove', { y: 60 }))
+    document.dispatchEvent(pointer('pointerup', { y: 60 }))
+
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    expect(onEnd.mock.calls[0][0].newIndex).toBe(2)
+  })
+})
+
 describe('filter / onFilter / preventOnFilter (shouldAllowDrag)', () => {
   /** List whose item 2 carries `.locked`, the element `filter` targets. */
   function makeFilteredList(): {

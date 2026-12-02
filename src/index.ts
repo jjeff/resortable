@@ -837,6 +837,10 @@ export class Sortable {
         this.dragManager.attach()
         break
 
+      case 'sort':
+        this.dragManager.setSort((value as boolean | undefined) ?? true)
+        break
+
       case 'animation':
       case 'easing':
         // Update animation manager options
