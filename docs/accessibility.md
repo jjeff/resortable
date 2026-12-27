@@ -33,7 +33,7 @@ When `enableAccessibility` is on (the default), every sortable container is reac
 | `Ctrl+A` / `Cmd+A`       | Select all items in the list (only when `multiDrag: true`).                                                                                                 |
 | `Enter`                  | If nothing is grabbed: grab the currently selected item(s) (or the focused item if no selection). If something is grabbed: drop it at the current location. |
 | While grabbed: `↑` / `↓` | Move the grabbed item(s) up / down within the list.                                                                                                         |
-| `Escape`                 | Cancel an in-progress grab and restore the original order.                                                                                                  |
+| `Escape`                 | Cancel an in-progress grab or pointer drag and restore the original order.                                                                                  |
 | `Shift+↑` / `Shift+↓`    | Extend the selection range (tracked separately in [#36](https://github.com/Spaceage-TV/resortable/issues/36)).                                              |
 
 The container itself receives `keydown` (in capture mode for descendants too), so the listeners stay attached even when

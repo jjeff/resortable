@@ -1983,6 +1983,10 @@ export class DragManager implements DragManagerInterface {
     document.addEventListener('pointermove', this.onPointerMove)
     document.addEventListener('pointerup', this.onPointerUp)
     document.addEventListener('pointercancel', this.onPointerCancel)
+    // Capture phase, so the cancel wins over every other Escape handler.
+    document.addEventListener('keydown', this.onEscapeDuringDrag, {
+      capture: true,
+    })
     // Re-resolve the drop target when the list autoscrolls under a held
     // pointer (#124). Capture phase — `scroll` doesn't bubble. Passive — the
     // handler only reads geometry, never calls `preventDefault`.
@@ -2512,6 +2516,30 @@ export class DragManager implements DragManagerInterface {
     this.cleanupPointerDrag()
   }
 
+  /**
+   * Escape cancels the drag and puts everything back, as it already does for a
+   * keyboard grab (`KeyboardManager.cancelGrab`) and as the browser does for a
+   * native drag. Propagation stops here so one press does one thing: it must
+   * not also clear the selection or close whatever hosts the list.
+   */
+  private onEscapeDuringDrag = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || !this.isPointerDragging) return
+    e.preventDefault()
+    e.stopPropagation()
+
+    // The button is still down, so the browser would keep routing the pointer
+    // to an item that is no longer being dragged.
+    const { dragElement, activePointerId } = this
+    this.cleanupPointerDrag(true)
+    try {
+      if (activePointerId !== null) {
+        dragElement?.releasePointerCapture(activePointerId)
+      }
+    } catch {
+      /* never captured (synthetic event), or already released */
+    }
+  }
+
   private cleanupPointerDrag(revert = false, isDrop = false): void {
     // Undo the drag-time cursor before anything else can bail out early — a
     // stuck `cursor: copy` on the item would outlive the drag, and with the
@@ -2566,6 +2594,9 @@ export class DragManager implements DragManagerInterface {
     document.removeEventListener('pointermove', this.onPointerMove)
     document.removeEventListener('pointerup', this.onPointerUp)
     document.removeEventListener('pointercancel', this.onPointerCancel)
+    document.removeEventListener('keydown', this.onEscapeDuringDrag, {
+      capture: true,
+    })
     document.removeEventListener('scroll', this.onDocumentScrollDuringDrag, {
       capture: true,
     })
@@ -2600,55 +2631,17 @@ export class DragManager implements DragManagerInterface {
       }
     }
 
-    // If reverting (cancelled drag), restore original position
-    if (
-      revert &&
-      !this.controlled &&
-      this.dragElement &&
-      this.startIndex >= 0
-    ) {
-      const dragId =
-        this.activePointerId !== null ? `pointer-${this.activePointerId}` : null
-      const activeDrag = dragId ? globalDragState.getActiveDrag(dragId) : null
-
-      if (activeDrag && activeDrag.fromZone) {
-        // If this was a clone operation, remove the clone from the target
-        if (activeDrag.pullMode === 'clone' && activeDrag.clones) {
-          activeDrag.clones.forEach((clone) => clone.remove())
-        }
-
-        // Move the element back to its original position
-        const fromZone = activeDrag.fromZone
-        // Get only sortable items, not all children
-        const items = Array.from(fromZone.querySelectorAll(this.draggable))
-        const currentIndex = items.indexOf(this.dragElement)
-
-        // Only revert if the element has actually moved
-        if (currentIndex !== this.startIndex && currentIndex !== -1) {
-          // Remove from current position
-          if (this.dragElement.parentElement) {
-            this.dragElement.parentElement.removeChild(this.dragElement)
-          }
-
-          // Get the current list of sortable items after removal
-          const itemsAfterRemoval = Array.from(
-            fromZone.querySelectorAll(this.draggable)
-          )
-
-          // Insert at original position
-          if (this.startIndex >= itemsAfterRemoval.length) {
-            // If original index is at or beyond the end, append
-            fromZone.appendChild(this.dragElement)
-          } else {
-            // Insert before the item that's now at our original index
-            const beforeElement = itemsAfterRemoval[this.startIndex]
-            if (beforeElement) {
-              fromZone.insertBefore(this.dragElement, beforeElement)
-            } else {
-              fromZone.appendChild(this.dragElement)
-            }
-          }
-        }
+    // If reverting (cancelled drag), put every dragged item back
+    if (revert && this.activePointerId !== null) {
+      const dragId = `pointer-${this.activePointerId}`
+      const activeDrag = globalDragState.getActiveDrag(dragId)
+      // Nothing landed anywhere: without this, `endDrag` would report a
+      // cancelled cross-zone drag as a completed remove/add.
+      globalDragState.clearPutTarget(dragId)
+      if (activeDrag && !this.controlled) {
+        activeDrag.clones?.forEach((clone) => clone.remove())
+        activeDrag.clones = undefined
+        this.returnItemsHome(activeDrag)
       }
     }
 
@@ -2907,19 +2900,7 @@ export class DragManager implements DragManagerInterface {
       return clone
     })
 
-    activeDrag.items.forEach((item) => item.remove())
-
-    // Re-insert the originals into the source zone at their start indices,
-    // ascending, FLIP-animating the return. `this.zone` is this manager's
-    // own zone, which is always the drag's `fromZone` here: cleanup only
-    // ever runs on the manager that started the drag (it owns the document
-    // pointer listeners), regardless of which zone the drop landed in.
-    const order = activeDrag.items
-      .map((item, i) => ({ item, index: activeDrag.startIndices[i] }))
-      .sort((a, b) => a.index - b.index)
-    for (const { item, index } of order) {
-      this.zone.insertWithAnimation(item, this.zone.getItems()[index] ?? null)
-    }
+    this.returnItemsHome(activeDrag)
 
     globalDragState.applyDuplicate(dragId, clones)
 
@@ -2930,6 +2911,32 @@ export class DragManager implements DragManagerInterface {
     )
     const anchorClone = clones[anchorIndex] ?? clones[0]
     return anchorClone?.getBoundingClientRect() ?? null
+  }
+
+  /**
+   * Re-insert the dragged items into the source zone at their start indices,
+   * ascending, FLIP-animating the return. `this.zone` is this manager's own
+   * zone, which is always the drag's `fromZone` here: cleanup only ever runs
+   * on the manager that started the drag (it owns the document pointer
+   * listeners), regardless of which zone the items are in now.
+   */
+  private returnItemsHome(activeDrag: ActiveDrag): void {
+    // An item with no parent was removed by the consumer mid-drag; bringing it
+    // back would resurrect it.
+    const order = activeDrag.items
+      .map((item, i) => ({ item, index: activeDrag.startIndices[i] }))
+      .filter(({ item }) => item.parentElement)
+      .sort((a, b) => a.index - b.index)
+    if (order.every(({ item, index }) => this.zone.getIndex(item) === index)) {
+      return
+    }
+    order.forEach(({ item }) => item.remove())
+    for (const { item, index } of order) {
+      const rest = this.zone.getItems()
+      // Past the last item, stay ahead of any non-sortable trailing children.
+      const ref = rest[index] ?? rest[rest.length - 1]?.nextSibling ?? null
+      this.zone.insertWithAnimation(item, ref)
+    }
   }
 
   /** Find the DragManager instance that manages a specific zone */
