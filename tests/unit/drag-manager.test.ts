@@ -11,10 +11,10 @@ import type { SortableEvent, SortableOptions } from '../../src/types/index'
  *    already covered by `sort-option.spec.ts`; these two are not.
  * 2. `filter` / `onFilter` / `preventOnFilter` (`shouldAllowDrag`) — only
  *    `handle` / `ignore` had unit coverage.
- * 3. `cleanupPointerDrag(revert = true)` — the drag-cancel snap-back. Its only
- *    caller is the multi-touch guard in `onPointerDown`: a SECOND touch landing
- *    during an active touch drag cancels it. (`pointercancel` deliberately does
- *    NOT revert — see the last test in that block.)
+ * 3. `cleanupPointerDrag(revert = true)` — the drag-cancel snap-back, reached
+ *    by Escape and by the multi-touch guard in `onPointerDown`: a SECOND touch
+ *    landing during an active touch drag cancels it. (`pointercancel`
+ *    deliberately does NOT revert — see the last test in that block.)
  * 4. `canDropInZone` fallbacks — a target container with no registered
  *    DragManager (heuristic, fails closed) and the "no active pointer" branch.
  *
@@ -515,6 +515,174 @@ describe('drag cancel (cleanupPointerDrag revert)', () => {
     hover(item4)
     document.dispatchEvent(touch('pointermove', { id: 1, y: 120 }))
     expect(ids(list)).toEqual(afterMove)
+  })
+})
+
+describe('Escape cancels a pointer drag', () => {
+  function pressEscape(target: EventTarget = document.body): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    })
+    target.dispatchEvent(event)
+    return event
+  }
+
+  it('returns the item, and the later release moves nothing', () => {
+    const list = makeList('list')
+    const before = ids(list)
+    const onEnd = vi.fn<(evt: SortableEvent) => void>()
+    mount(list, { animation: 0, onEnd })
+
+    hover(list.children[2])
+    list.children[0].dispatchEvent(pointer('pointerdown'))
+    document.dispatchEvent(pointer('pointermove', { y: 60 }))
+    expect(ids(list)).toEqual(['list-2', 'list-3', 'list-1', 'list-4'])
+
+    pressEscape()
+    expect(ids(list)).toEqual(before)
+    expect(document.querySelector('[data-resortable-ghost]')).toBeNull()
+    expect(list.querySelector('.sortable-chosen, .sortable-drag')).toBeNull()
+
+    document.dispatchEvent(pointer('pointermove', { y: 90 }))
+    document.dispatchEvent(pointer('pointerup', { y: 90 }))
+    expect(ids(list)).toEqual(before)
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    expect(onEnd.mock.calls[0][0].newIndex).toBe(0)
+  })
+
+  it('controlled: end reports no move and nothing stays hidden', () => {
+    const list = makeList('list')
+    const before = ids(list)
+    const onEnd = vi.fn<(evt: SortableEvent) => void>()
+    mount(list, { animation: 0, controlled: true, onEnd })
+
+    hover(list.children[2])
+    list.children[0].dispatchEvent(pointer('pointerdown'))
+    document.dispatchEvent(pointer('pointermove', { y: 60 }))
+    expect(placeholderIndex(list)).toBe(3)
+
+    pressEscape()
+    document.dispatchEvent(pointer('pointerup', { y: 60 }))
+
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    const evt = onEnd.mock.calls[0][0]
+    expect(evt.newIndexes).toEqual(evt.oldIndexes)
+    expect(evt.to).toBe(list)
+    expect(ids(list)).toEqual(before)
+    expect(placeholderIndex(list)).toBe(-1)
+    expect(list.querySelector('.sortable-controlled-hidden')).toBeNull()
+  })
+
+  it.each([false, true])(
+    'brings an item back from another list without remove/add (controlled: %s)',
+    (controlled) => {
+      const source = makeList('src', 3)
+      const target = makeList('dst', 3)
+      const onRemove = vi.fn()
+      const onAdd = vi.fn()
+      const onEnd = vi.fn<(evt: SortableEvent) => void>()
+      const shared = { animation: 0, group: 'shared', controlled }
+      mount(source, { ...shared, onRemove, onEnd })
+      mount(target, { ...shared, onAdd })
+
+      hover(target.children[0])
+      source.children[1].dispatchEvent(pointer('pointerdown'))
+      document.dispatchEvent(pointer('pointermove', { x: 200, y: 60 }))
+      // Guards against a silent pass: the drag really did reach the target.
+      if (controlled) expect(placeholderIndex(target)).not.toBe(-1)
+      else expect(ids(target)).toContain('src-2')
+
+      pressEscape()
+
+      expect(ids(source)).toEqual(['src-1', 'src-2', 'src-3'])
+      expect(ids(target)).toEqual(['dst-1', 'dst-2', 'dst-3'])
+      expect(onRemove).not.toHaveBeenCalled()
+      expect(onAdd).not.toHaveBeenCalled()
+      expect(onEnd.mock.calls[0][0].to).toBe(source)
+    }
+  )
+
+  it('returns every item of a multi-drag, ahead of trailing non-items', () => {
+    const list = makeList('list')
+    const footer = document.createElement('p')
+    list.appendChild(footer)
+    const before = Array.from(list.children)
+    const sortable = mount(list, { animation: 0, multiDrag: true })
+    const [first, second, , fourth] = before as HTMLElement[]
+    sortable.dragManager.selectionManager.select(second, true)
+    sortable.dragManager.selectionManager.select(fourth, true)
+
+    hover(first)
+    second.dispatchEvent(pointer('pointerdown'))
+    document.dispatchEvent(pointer('pointermove', { y: 5 }))
+    expect(ids(list)).toEqual(['list-2', 'list-4', 'list-1', 'list-3'])
+
+    pressEscape()
+    expect(Array.from(list.children)).toEqual(before)
+  })
+
+  it('consumes the key during a drag only', () => {
+    const list = makeList('list')
+    mount(list, { animation: 0 })
+    const onKeyDown = vi.fn()
+    window.addEventListener('keydown', onKeyDown)
+
+    try {
+      list.children[0].dispatchEvent(pointer('pointerdown'))
+      expect(pressEscape().defaultPrevented).toBe(true)
+      expect(onKeyDown).not.toHaveBeenCalled()
+
+      expect(pressEscape().defaultPrevented).toBe(false)
+      expect(onKeyDown).toHaveBeenCalledTimes(1)
+    } finally {
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  })
+})
+
+describe('native drag events that target a Text node', () => {
+  // The target is the Text node when the browser drags selected text. A Text
+  // node has no `closest()` / `matches()`.
+  function textOf(el: Element): Text {
+    return el.firstChild as Text
+  }
+
+  it.each(['dragstart', 'dragover'])('%s does not throw', (type) => {
+    const list = makeList('list')
+    const onStart = vi.fn()
+    mount(list, { animation: 0, onStart })
+    const onError = vi.fn((e: ErrorEvent) => e.preventDefault())
+    window.addEventListener('error', onError)
+
+    try {
+      if (type === 'dragover') {
+        list.children[0].dispatchEvent(dragEvent('dragstart'))
+      }
+      textOf(list.children[2]).dispatchEvent(dragEvent(type))
+      expect(onError).not.toHaveBeenCalled()
+      expect(onStart).toHaveBeenCalledTimes(1)
+    } finally {
+      window.removeEventListener('error', onError)
+      list.children[0].dispatchEvent(dragEvent('dragend'))
+    }
+  })
+
+  it('still honors handle, ignore and filter', () => {
+    for (const option of [
+      { handle: '.grip' },
+      { ignore: '.sortable-item' },
+      { filter: '.sortable-item' },
+    ]) {
+      const list = makeList('list')
+      const onStart = vi.fn()
+      mount(list, { animation: 0, onStart, ...option })
+      const event = dragEvent('dragstart')
+      textOf(list.children[0]).dispatchEvent(event)
+      expect(onStart).not.toHaveBeenCalled()
+      expect(event.defaultPrevented).toBe(true)
+    }
   })
 })
 

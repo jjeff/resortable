@@ -196,4 +196,30 @@ test.describe('controlled pointer drags with pointer-events:auto descendants', (
       expect((await intents(page))[0].newIndexes).toEqual([0])
     })
   })
+
+  test('Escape cancels the drag and the release commits nothing', async ({
+    page,
+  }) => {
+    await buildControlledList(page)
+    const from = await page.locator('#cp-0').boundingBox()
+    const to = await page.locator('#cp-3').boundingBox()
+    if (!from || !to) throw new Error('items not laid out')
+
+    await page.mouse.move(from.x + 25, from.y + 25)
+    await page.mouse.down()
+    await page.mouse.move(to.x + 40, to.y + 25, { steps: 8 })
+    // Guards against a silent pass: the drag really did move the slot.
+    expect((await childOrder(page)).indexOf('PH')).toBeGreaterThan(1)
+
+    await page.keyboard.press('Escape')
+    const home = ['cp-0', 'cp-1', 'cp-2', 'cp-3']
+    expect(await childOrder(page)).toEqual(home)
+    await expect(page.locator('[data-resortable-ghost]')).toHaveCount(0)
+    await expect(page.locator('#cp-0')).toBeVisible()
+
+    await page.mouse.move(to.x + 30, to.y + 25)
+    await page.mouse.up()
+    expect(await childOrder(page)).toEqual(home)
+    expect(await intents(page)).toEqual([{ oldIndexes: [0], newIndexes: [0] }])
+  })
 })
