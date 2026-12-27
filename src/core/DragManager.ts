@@ -81,6 +81,18 @@ function hasUsableCoords(e: MouseEvent): boolean {
 }
 
 /**
+ * The element an event happened on. Dragging selected text makes the Text
+ * node itself the target of native drag events, and a Text node has no
+ * `closest()` or `matches()`.
+ */
+function targetElement(e: Event): HTMLElement | null {
+  const node = e.target as Node | null
+  return (
+    node?.nodeType === Node.ELEMENT_NODE ? node : (node?.parentElement ?? null)
+  ) as HTMLElement | null
+}
+
+/**
  * Handles drag and drop interactions with accessibility support
  * @internal
  */
@@ -589,9 +601,7 @@ export class DragManager implements DragManagerInterface {
 
     // Find the closest draggable item
     const draggableSelector = this.draggable || '.sortable-item'
-    const target = (e.target as HTMLElement)?.closest(
-      draggableSelector
-    ) as HTMLElement
+    const target = targetElement(e)?.closest(draggableSelector) as HTMLElement
     if (!target || target.parentElement !== this.zone.element) {
       // A natively draggable child that belongs to no sortable — an <img>, an
       // <a href> — would otherwise start a real drag session carrying no data
@@ -1219,7 +1229,7 @@ export class DragManager implements DragManagerInterface {
       dragItem = activeDrag.clones[0]
     }
 
-    const overEl = (e.target as HTMLElement).closest(this.draggable)
+    const overEl = targetElement(e)?.closest(this.draggable)
     const over: HTMLElement | null =
       overEl instanceof HTMLElement ? overEl : null
 
@@ -1698,9 +1708,7 @@ export class DragManager implements DragManagerInterface {
 
     // Find the closest draggable item
     const draggableSelector = this.draggable || '.sortable-item'
-    const target = (e.target as HTMLElement)?.closest(
-      draggableSelector
-    ) as HTMLElement
+    const target = targetElement(e)?.closest(draggableSelector) as HTMLElement
     if (!target || target.parentElement !== this.zone.element) return
 
     // Check if the element is draggable
@@ -3137,7 +3145,8 @@ export class DragManager implements DragManagerInterface {
    * @returns true if drag should be allowed, false otherwise
    */
   private shouldAllowDrag(event: Event, dragTarget: HTMLElement): boolean {
-    const eventTarget = event.target as HTMLElement
+    const eventTarget = targetElement(event)
+    if (!eventTarget) return false
 
     // Check ignore option — if the event target matches any selector in
     // `ignore`, abort drag-initiation so the browser's native handling of

@@ -518,6 +518,50 @@ describe('drag cancel (cleanupPointerDrag revert)', () => {
   })
 })
 
+describe('native drag events that target a Text node', () => {
+  // The target is the Text node when the browser drags selected text. A Text
+  // node has no `closest()` / `matches()`.
+  function textOf(el: Element): Text {
+    return el.firstChild as Text
+  }
+
+  it.each(['dragstart', 'dragover'])('%s does not throw', (type) => {
+    const list = makeList('list')
+    const onStart = vi.fn()
+    mount(list, { animation: 0, onStart })
+    const onError = vi.fn((e: ErrorEvent) => e.preventDefault())
+    window.addEventListener('error', onError)
+
+    try {
+      if (type === 'dragover') {
+        list.children[0].dispatchEvent(dragEvent('dragstart'))
+      }
+      textOf(list.children[2]).dispatchEvent(dragEvent(type))
+      expect(onError).not.toHaveBeenCalled()
+      expect(onStart).toHaveBeenCalledTimes(1)
+    } finally {
+      window.removeEventListener('error', onError)
+      list.children[0].dispatchEvent(dragEvent('dragend'))
+    }
+  })
+
+  it('still honors handle, ignore and filter', () => {
+    for (const option of [
+      { handle: '.grip' },
+      { ignore: '.sortable-item' },
+      { filter: '.sortable-item' },
+    ]) {
+      const list = makeList('list')
+      const onStart = vi.fn()
+      mount(list, { animation: 0, onStart, ...option })
+      const event = dragEvent('dragstart')
+      textOf(list.children[0]).dispatchEvent(event)
+      expect(onStart).not.toHaveBeenCalled()
+      expect(event.defaultPrevented).toBe(true)
+    }
+  })
+})
+
 describe('canDropInZone', () => {
   it('refuses a container with no registered DragManager (heuristic fails closed)', () => {
     const list = makeList('list', 3)
