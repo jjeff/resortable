@@ -1,3 +1,10 @@
+## [3.1.4](https://github.com/jjeff/resortable/compare/v3.1.3...v3.1.4) (2026-12-27)
+
+### Bug Fixes
+
+* **core:** Escape cancels a pointer drag ([6ba1ed4](https://github.com/jjeff/resortable/commit/6ba1ed43c49c44456ce0b6d8d78cda8a3085d872)), closes [spaceagetv/missioncontrol#10615](https://github.com/spaceagetv/missioncontrol/issues/10615)
+* **core:** stop native drags of selected text from throwing ([91c057d](https://github.com/jjeff/resortable/commit/91c057d119e422706436a435ff3f33e0f385273d)), closes [spaceagetv/missioncontrol#8358](https://github.com/spaceagetv/missioncontrol/issues/8358)
+
 ## [3.1.3](https://github.com/jjeff/resortable/compare/v3.1.2...v3.1.3) (2026-10-16)
 
 ### Bug Fixes
